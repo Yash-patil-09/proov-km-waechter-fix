@@ -6,13 +6,16 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 
 from radar_data import HISTORY_FILE, build_radar, load_csv_text
+from slot_planner import plan_week
 
 PAGE = Path(__file__).parent / "radar.html"
 MAX_UPLOAD_BYTES = 2_000_000
+MAX_SLOTS = 500
 
 
 class RadarHandler(BaseHTTPRequestHandler):
@@ -26,25 +29,43 @@ class RadarHandler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: dict) -> None:
         self._send(status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _slots(self, query: str) -> int | None:
+        """Read ?slots=N from the URL. Sends a 400 and returns None if it is not a sensible number."""
+        raw = parse_qs(query).get("slots", ["12"])[0]
+        if not raw.isdigit() or int(raw) > MAX_SLOTS:
+            self._send_json(400, {"error": f"slots must be a whole number from 0 to {MAX_SLOTS}."})
+            return None
+        return int(raw)
+
     def do_GET(self) -> None:
-        if self.path in ("/", "/index.html"):
+        url = urlparse(self.path)
+        if url.path in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-        elif self.path == "/api/radar":
+        elif url.path == "/api/radar":
             self._send_json(200, build_radar(pd.read_csv(HISTORY_FILE)))
+        elif url.path == "/api/plan":
+            slots = self._slots(url.query)
+            if slots is not None:
+                self._send_json(200, plan_week(build_radar(pd.read_csv(HISTORY_FILE)), slots))
         else:
             self._send_json(404, {"error": "not found"})
 
     def do_POST(self) -> None:
-        """Score an uploaded CSV (the request body is the raw CSV text)."""
-        if self.path != "/api/radar":
+        """Score or plan an uploaded CSV (the request body is the raw CSV text)."""
+        url = urlparse(self.path)
+        if url.path not in ("/api/radar", "/api/plan"):
             self._send_json(404, {"error": "not found"})
+            return
+        slots = self._slots(url.query) if url.path == "/api/plan" else 0
+        if slots is None:
             return
         length = int(self.headers.get("Content-Length", 0))
         if length > MAX_UPLOAD_BYTES:
             self._send_json(413, {"error": "File too large (limit 2 MB)."})
             return
         try:
-            self._send_json(200, load_csv_text(self.rfile.read(length).decode("utf-8")))
+            radar = load_csv_text(self.rfile.read(length).decode("utf-8"))
+            self._send_json(200, plan_week(radar, slots) if url.path == "/api/plan" else radar)
         except (ValueError, pd.errors.ParserError, UnicodeDecodeError) as error:
             self._send_json(400, {"error": f"Could not read this file: {error}"})
 
