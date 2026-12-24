@@ -49,6 +49,15 @@
   .warn { color: #b54708; font-size: 12px; }
   .broke { font-size: 12px; color: var(--muted); white-space: nowrap; }
   td:first-child { white-space: nowrap; }
+  .planner-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 8px 0 12px; }
+  .planner-head input[type=range] { flex: 1; min-width: 200px; accent-color: var(--blue); }
+  .planner-head b { font-size: 22px; min-width: 2ch; text-align: right; }
+  .week { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .day { background: #f9fafb; border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-height: 64px; }
+  .day h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: #475467; display: flex; justify-content: space-between; }
+  .slotcar { display: block; width: 100%; text-align: left; border: 0; font: inherit; font-size: 12px; padding: 3px 7px; border-radius: 6px; margin-bottom: 4px; color: #fff; cursor: pointer; white-space: nowrap; }
+  .slotcar.due { background: var(--red); } .slotcar.watch { background: var(--amber); }
+  #planSummary p { margin: 6px 0 0; }
   footer { color: var(--muted); font-size: 12px; margin: 24px 0 40px; }
 </style>
 </head>
@@ -63,6 +72,18 @@
   <div id="error"></div>
 
   <div class="panel" id="backtest" style="display:none"></div>
+
+  <div class="panel" id="planner" style="display:none">
+    <h2>Slot Planner: your workshop week</h2>
+    <p class="small">How many service slots do you have this week? The riskiest flagged cars go in first, Monday first.</p>
+    <div class="planner-head">
+      <label for="slots">Slots</label>
+      <input type="range" id="slots" min="0" max="0" value="0">
+      <b id="slotsLabel">0</b>
+    </div>
+    <div class="week" id="week"></div>
+    <div id="planSummary"></div>
+  </div>
 
   <div class="toolbar">
     <span class="chip on" data-f="all">All</span>
@@ -149,20 +170,64 @@ function renderBacktest(s) {
     so treat this as a promising lead, not proof. Total mileage and age did not predict breakdowns at all (see analyze.py).</p>`;
 }
 
+let lastCsv = null, planSeq = 0, planTimer = null;   // lastCsv = the uploaded file, or null for the demo data
+const csvRequest = text => ({ method: "POST", body: text, headers: { "Content-Type": "text/csv" } });
+
 async function load(url, options) {
   showError("");
   try {
     const res = await fetch(url, options), body = await res.json();
     if (!res.ok) throw new Error(body.error || "Something went wrong.");
-    data = body; render();
+    data = body; render(); initPlanner();
     return true;
   } catch (err) { showError(err.message); return false; }
 }
 
 function upload(file) {
   if (!file) return;
-  file.text().then(text => load("/api/radar", { method: "POST", body: text, headers: { "Content-Type": "text/csv" } }))
-    .then(ok => { if (ok) $("reset").style.display = "inline-block"; });
+  file.text().then(text => {
+    const previous = lastCsv;
+    lastCsv = text;
+    load("/api/radar", csvRequest(text)).then(ok => {
+      if (ok) $("reset").style.display = "inline-block"; else lastCsv = previous;
+    });
+  });
+}
+
+function initPlanner() {
+  const flagged = data.summary.due + data.summary.watch, slider = $("slots");
+  $("planner").style.display = flagged ? "block" : "none";
+  slider.max = flagged;
+  slider.value = Math.min(12, flagged);
+  updatePlan();
+}
+
+async function updatePlan() {
+  const n = $("slots").value, seq = ++planSeq;
+  $("slotsLabel").textContent = n;
+  try {
+    const url = "/api/plan?slots=" + n;
+    const res = await fetch(url, lastCsv === null ? undefined : csvRequest(lastCsv)), plan = await res.json();
+    if (seq !== planSeq) return;                       // a newer slider position is already on its way
+    if (!res.ok) throw new Error(plan.error || "Something went wrong.");
+    renderPlan(plan);
+  } catch (err) { showError(err.message); }
+}
+
+function renderPlan(plan) {
+  $("week").innerHTML = plan.week.map(d =>
+    `<div class="day"><h3><span>${d.day}</span><span>${d.cars.length || ""}</span></h3>` +
+    d.cars.map(c => `<button class="slotcar ${c.status}" data-id="${esc(c.car_id)}" title="${esc(c.reason)}">${esc(c.car_id)} · ${c.risk === null ? "–" : Math.round(c.risk)}</button>`).join("") +
+    `</div>`).join("");
+  let text = `<p><b>${plan.booked}</b> of <b>${plan.eligible}</b> flagged cars are booked; <b>${plan.left_out}</b> wait for next week.</p>`;
+  if (plan.unused_slots > 0) text += `<p>${plan.unused_slots} slot(s) stay free: there are no more flagged cars.</p>`;
+  if (plan.expected) {
+    text += `<p>History says that, if left alone, about <b>${plan.expected.chosen}</b> of the booked cars would break down, ` +
+      `against about <b>${plan.expected.left_out}</b> among the ${plan.left_out} left waiting.</p>` +
+      `<p class="small">Based on this file's own breakdown rates (small numbers, same data the score was tuned on). ` +
+      `It shows where the risk sits, not that a service prevents every breakdown.</p>`;
+  }
+  $("planSummary").innerHTML = text;
 }
 
 document.querySelectorAll(".chip").forEach(chip => chip.onclick = () => {
@@ -177,7 +242,12 @@ $("tbl").onclick = e => {
 };
 $("pick").onclick = () => $("file").click();
 $("file").onchange = e => { upload(e.target.files[0]); e.target.value = ""; };
-$("reset").onclick = () => { $("reset").style.display = "none"; load("/api/radar"); };
+$("reset").onclick = () => { $("reset").style.display = "none"; lastCsv = null; load("/api/radar"); };
+$("slots").oninput = () => { $("slotsLabel").textContent = $("slots").value; clearTimeout(planTimer); planTimer = setTimeout(updatePlan, 60); };
+$("week").onclick = e => {                              // click a booked car: jump to it in the table
+  const car = e.target.closest(".slotcar"); if (!car) return;
+  $("q").value = car.dataset.id; document.querySelector('.chip[data-f="all"]').click(); $("tbl").scrollIntoView({ behavior: "smooth" });
+};
 const drop = $("drop");
 ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
