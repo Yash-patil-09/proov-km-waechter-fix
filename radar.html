@@ -211,7 +211,12 @@ async function updatePlan() {
     if (seq !== planSeq) return;                       // a newer slider position is already on its way
     if (!res.ok) throw new Error(plan.error || "Something went wrong.");
     renderPlan(plan);
-  } catch (err) { showError(err.message); }
+  } catch (err) {
+    if (seq !== planSeq) return;
+    $("week").innerHTML = "";
+    $("planSummary").innerHTML = `<p class="warn">The plan could not be loaded: ${esc(err.message)}. ` +
+      `If you changed the code while radar.py was running, press Ctrl+C in its terminal and start it again.</p>`;
+  }
 }
 
 function renderPlan(plan) {
