@@ -5,24 +5,187 @@
 <title>KM-Wächter Fleet Radar</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1b2430; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e3e7ec; }
+  :root { --ink:#1b2430; --muted:#667085; --line:#e3e7ec; --bg:#f6f8fa; --red:#d92d20; --amber:#f79009; --green:#12b76a; --grey:#98a2b3; --blue:#2e5bff; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  header { background: #101828; color: #fff; padding: 22px 0; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: .2px; }
+  header p { margin: 6px 0 0; color: #b6c2d4; font-size: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 20px 0; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 4px solid var(--grey); }
+  .card b { font-size: 30px; display: block; }
+  .card span { color: var(--muted); font-size: 13px; }
+  .card.due { border-top-color: var(--red); } .card.watch { border-top-color: var(--amber); }
+  .card.ok { border-top-color: var(--green); } .card.check { border-top-color: var(--grey); }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 6px; font-size: 16px; }
+  .panel p { margin: 4px 0; font-size: 14px; line-height: 1.45; }
+  .small { color: var(--muted); font-size: 12.5px; }
+  .bars { display: grid; gap: 6px; margin: 10px 0 4px; }
+  .barrow { display: grid; grid-template-columns: 150px 1fr 120px; align-items: center; gap: 10px; font-size: 13px; }
+  .track { background: #eef1f5; border-radius: 6px; height: 14px; overflow: hidden; }
+  .fill { height: 100%; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 6px 14px; cursor: pointer; font-size: 13px; }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  input[type=search] { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; min-width: 150px; }
+  .spacer { flex: 1; }
+  button.btn { border: 1px solid var(--blue); background: var(--blue); color: #fff; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+  button.btn.ghost { background: #fff; color: var(--blue); }
+  #drop { border: 2px dashed var(--line); border-radius: 10px; padding: 8px 14px; font-size: 13px; color: var(--muted); }
+  #drop.over { border-color: var(--blue); background: #eef3ff; }
+  #error { background: #fff1f0; border: 1px solid #ffccc7; color: #a8071a; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; display: none; font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+  th { text-align: left; background: #f0f3f7; padding: 9px 12px; cursor: pointer; user-select: none; font-size: 12.5px; text-transform: uppercase; letter-spacing: .4px; color: #475467; white-space: nowrap; }
+  td { padding: 9px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+  tr.s-due td:first-child { box-shadow: inset 4px 0 0 var(--red); }
+  tr.s-watch td:first-child { box-shadow: inset 4px 0 0 var(--amber); background: #fffaf0; }
+  tr.s-watch { background: #fffaf0; }
+  .pill { border-radius: 12px; padding: 2px 10px; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; }
+  .p-due { background: var(--red); } .p-watch { background: var(--amber); } .p-ok { background: var(--green); } .p-no_reading { background: var(--grey); }
+  .risk { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+  .risk .track { width: 70px; } .risk span { font-variant-numeric: tabular-nums; width: 34px; }
+  .warn { color: #b54708; font-size: 12px; }
+  .broke { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  td:first-child { white-space: nowrap; }
+  footer { color: var(--muted); font-size: 12px; margin: 24px 0 40px; }
 </style>
 </head>
 <body>
-<h1>Fleet Radar</h1>
-<p id="summary">Loading…</p>
-<table id="cars"></table>
+<header><div class="wrap">
+  <h1>KM-Wächter · Fleet Radar</h1>
+  <p>Which cars need a workshop slot first? The 80% service rule, plus an early-warning risk score from fleet history.</p>
+</div></header>
+
+<div class="wrap">
+  <div class="cards" id="cards"></div>
+  <div id="error"></div>
+
+  <div class="panel" id="backtest" style="display:none"></div>
+
+  <div class="toolbar">
+    <span class="chip on" data-f="all">All</span>
+    <span class="chip" data-f="due">Due (80% rule)</span>
+    <span class="chip" data-f="watch">Watch (early warning)</span>
+    <span class="chip" data-f="ok">OK</span>
+    <input type="search" id="q" placeholder="Search car id…">
+    <span class="spacer"></span>
+    <div id="drop">Drop your own fleet CSV here
+      <button class="btn ghost" id="pick">or choose a file</button>
+      <button class="btn ghost" id="reset" style="display:none">back to demo data</button>
+      <input type="file" id="file" accept=".csv,text/csv" hidden>
+    </div>
+  </div>
+
+  <table id="tbl"><thead></thead><tbody></tbody></table>
+  <footer>
+    Vossberg Mobility and KM-Wächter are fictional, for teaching. Needed CSV columns: car_id, odometer_km, km_since_service, avg_daily_km
+    (optional: broke_down). Everything runs on your own computer; no file leaves it.
+  </footer>
+</div>
+
 <script>
-fetch("/api/radar").then(r => r.json()).then(data => {
+const COLS = [
+  ["car_id", "Car"], ["status", "Status"], ["risk", "Risk (0–100)"],
+  ["wear_percent", "Wear %"], ["avg_daily_km", "Km/day"], ["reason", "Why"],
+];
+const LABEL = { due: "Due", watch: "Watch", ok: "OK", no_reading: "No reading" };
+const ORDER = { due: 0, watch: 1, ok: 2, no_reading: 3 };
+let data = null, filter = "all", sortKey = "risk", sortDir = -1;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const pct = x => Math.round(x * 100) + "%";
+
+function showError(message) { const e = $("error"); e.textContent = message; e.style.display = message ? "block" : "none"; }
+
+function render() {
   const s = data.summary;
-  document.getElementById("summary").textContent =
-    `${s.cars} cars: ${s.due} due (80% rule), ${s.watch} on watch, ${s.ok} ok.`;
-  document.getElementById("cars").innerHTML =
-    "<tr><th>Car</th><th>Status</th><th>Risk</th><th>Why</th></tr>" +
-    data.cars.map(c => `<tr><td>${c.car_id}</td><td>${c.status}</td><td>${c.risk ?? "-"}</td><td>${c.reason}</td></tr>`).join("");
+  $("cards").innerHTML =
+    `<div class="card due"><b>${s.due}</b><span>Due now · ${s.warn_at_percent}% rule</span></div>` +
+    `<div class="card watch"><b>${s.watch}</b><span>On watch · the rule would not flag these yet</span></div>` +
+    `<div class="card ok"><b>${s.ok}</b><span>OK</span></div>` +
+    `<div class="card check"><b>${s.no_reading + s.data_issues}</b><span>Need a data check (${s.no_reading} no reading, ${s.data_issues} odd reading)</span></div>`;
+  renderBacktest(s);
+  $("tbl").querySelector("thead").innerHTML = "<tr>" + COLS.map(([k, t]) =>
+    `<th data-k="${k}">${t}${k === sortKey ? (sortDir < 0 ? " ▼" : " ▲") : ""}</th>`).join("") + "</tr>";
+  const q = $("q").value.trim().toLowerCase();
+  const rows = data.cars
+    .filter(c => (filter === "all" || c.status === filter) && c.car_id.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const av = sortKey === "status" ? ORDER[a.status] : a[sortKey], bv = sortKey === "status" ? ORDER[b.status] : b[sortKey];
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      return (av > bv ? 1 : av < bv ? -1 : 0) * sortDir;
+    });
+  $("tbl").querySelector("tbody").innerHTML = rows.map(c => {
+    const color = c.status === "due" ? "var(--red)" : c.status === "watch" ? "var(--amber)" : "var(--green)";
+    const risk = c.risk === null ? "–" :
+      `<div class="risk"><span>${c.risk.toFixed(0)}</span><div class="track"><div class="fill" style="width:${c.risk}%;background:${color}"></div></div></div>`;
+    const flags = (c.data_issue ? ` <span class="warn">⚠ more km since service than on the odometer</span>` : "") +
+      (c.broke_down === 1 ? ` <span class="broke">· later broke down</span>` : "");
+    return `<tr class="s-${c.status}"><td><b>${esc(c.car_id)}</b></td>` +
+      `<td><span class="pill p-${c.status}">${LABEL[c.status]}</span></td><td>${risk}</td>` +
+      `<td>${c.wear_percent === null ? "–" : c.wear_percent.toFixed(0) + "%"}</td>` +
+      `<td>${c.avg_daily_km === null ? "–" : Math.round(c.avg_daily_km)}</td>` +
+      `<td>${esc(c.reason)}${flags}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">No cars match.</td></tr>`;
+}
+
+function renderBacktest(s) {
+  const b = s.backtest, box = $("backtest");
+  if (!b) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  const row = (name, g, color) => g.cars === 0 ? "" :
+    `<div class="barrow"><span>${name}</span><div class="track"><div class="fill" style="width:${g.rate * 100}%;background:${color}"></div></div>` +
+    `<span>${pct(g.rate)} (${g.broke_down} of ${g.cars})</span></div>`;
+  const lift = b.watch.cars && b.ok.cars && b.ok.rate > 0
+    ? `<p>Watch cars broke down ${(b.watch.rate / b.ok.rate).toFixed(1)}× as often as OK cars, and the ${s.warn_at_percent}% rule would not have flagged any of them.</p>` : "";
+  box.innerHTML = `<h2>Does it work? Backtest on the file's history</h2>
+    <div class="bars">${row("Due (80% rule)", b.due, "var(--red)")}${row("Watch (early warning)", b.watch, "var(--amber)")}${row("OK", b.ok, "var(--green)")}</div>
+    ${lift}
+    <p class="small">Honest caveat: these are small numbers (the watch group is ${b.watch.cars} cars). The score was tuned on this same file,
+    so treat this as a promising lead, not proof. Total mileage and age did not predict breakdowns at all (see analyze.py).</p>`;
+}
+
+async function load(url, options) {
+  showError("");
+  try {
+    const res = await fetch(url, options), body = await res.json();
+    if (!res.ok) throw new Error(body.error || "Something went wrong.");
+    data = body; render();
+    return true;
+  } catch (err) { showError(err.message); return false; }
+}
+
+function upload(file) {
+  if (!file) return;
+  file.text().then(text => load("/api/radar", { method: "POST", body: text, headers: { "Content-Type": "text/csv" } }))
+    .then(ok => { if (ok) $("reset").style.display = "inline-block"; });
+}
+
+document.querySelectorAll(".chip").forEach(chip => chip.onclick = () => {
+  document.querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
+  chip.classList.add("on"); filter = chip.dataset.f; render();
 });
+$("q").oninput = () => data && render();
+$("tbl").onclick = e => {
+  const th = e.target.closest("th"); if (!th || !data) return;
+  sortDir = th.dataset.k === sortKey ? -sortDir : (th.dataset.k === "car_id" || th.dataset.k === "status" ? 1 : -1);
+  sortKey = th.dataset.k; render();
+};
+$("pick").onclick = () => $("file").click();
+$("file").onchange = e => { upload(e.target.files[0]); e.target.value = ""; };
+$("reset").onclick = () => { $("reset").style.display = "none"; load("/api/radar"); };
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => upload(e.dataTransfer.files[0]));
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+
+load("/api/radar");
 </script>
 </body>
 </html>
