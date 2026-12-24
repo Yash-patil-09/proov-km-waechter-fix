@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KM-Wächter Fleet Radar</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1b2430; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #e3e7ec; }
+</style>
+</head>
+<body>
+<h1>Fleet Radar</h1>
+<p id="summary">Loading…</p>
+<table id="cars"></table>
+<script>
+fetch("/api/radar").then(r => r.json()).then(data => {
+  const s = data.summary;
+  document.getElementById("summary").textContent =
+    `${s.cars} cars: ${s.due} due (80% rule), ${s.watch} on watch, ${s.ok} ok.`;
+  document.getElementById("cars").innerHTML =
+    "<tr><th>Car</th><th>Status</th><th>Risk</th><th>Why</th></tr>" +
+    data.cars.map(c => `<tr><td>${c.car_id}</td><td>${c.status}</td><td>${c.risk ?? "-"}</td><td>${c.reason}</td></tr>`).join("");
+});
+</script>
+</body>
+</html>

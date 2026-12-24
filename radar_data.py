@@ -38,6 +38,9 @@ def build_radar(df: pd.DataFrame) -> dict[str, Any]:
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:
         raise ValueError(f"Missing column(s): {', '.join(missing)}. Needed: {', '.join(REQUIRED)}")
+    not_numbers = [c for c in REQUIRED[1:] if not pd.api.types.is_numeric_dtype(df[c])]
+    if not_numbers:
+        raise ValueError(f"Column(s) must hold numbers only: {', '.join(not_numbers)}")
     df = df.reset_index(drop=True)
     risk = risk_score(df)
     daily_pct = df.avg_daily_km.rank(pct=True)
