@@ -1,6 +1,6 @@
 # KM-Wächter Fleet Radar
 
-**One page that tells a fleet team which cars to send to the workshop first, and catches some of the risky ones before the 80% service rule would.**
+**One page that tells a fleet team which cars to send to the workshop first, catches some of the risky ones before the 80% service rule would, and turns the ranking into a booked workshop week.**
 
 > Built on KM-Wächter, a teaching project about the fictional Vossberg Mobility. The data is synthetic, so the numbers below show how the tool behaves, not what it would earn in your fleet.
 
@@ -16,6 +16,7 @@
 3. Explains every row in plain words ("11,396 km since service (76% of the interval); heavy use: 177 km/day").
 4. Marks bad data instead of guessing: a car with no last-service reading is shown as "no reading" and is never flagged by mistake, and a reading that is impossible (more km since service than on the odometer) gets a warning.
 5. Shows a **backtest** next to the list, so the user can see whether the score is any good on their own history.
+6. **Slot Planner:** the user says how many service slots the workshop has this week and drags a slider. The riskiest flagged cars fill the slots, riskiest on Monday, spread evenly over Mon to Fri. OK cars and cars with no reading never take a slot. Next to the week, the page shows how many breakdowns the file's own history expects among the booked cars against the cars left waiting.
 
 ## What the sample data shows
 
@@ -29,7 +30,9 @@
 - Watch cars broke down about **2.2 times as often** as OK cars. The price is 10 extra inspections to find those 2.
 - **Total mileage and age did not predict breakdowns at all** (a coin flip). A tool that ranked by "old and high mileage" would have sent the workshop to the wrong cars.
 
-**Limits, stated plainly:** only 26 breakdowns in 120 cars, and the score was tuned on the same file. This is a promising lead to test on real history, not proof.
+Slot Planner on the same file (42 flagged cars): with 12 slots, history expects about 6.4 breakdowns among the 12 booked cars and about 12.6 among the 30 left waiting. With 30 slots it is about 13.6 against 5.4. Dragging the slider shows the user what each extra slot buys.
+
+**Limits, stated plainly:** only 26 breakdowns in 120 cars, and the score was tuned on the same file. This is a promising lead to test on real history, not proof. The planner shows where the risk sits; it does not claim that a service prevents every breakdown.
 
 ## What it is worth
 
